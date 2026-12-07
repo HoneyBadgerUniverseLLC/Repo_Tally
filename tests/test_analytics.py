@@ -2,6 +2,7 @@ import datetime as dt
 import json
 from pathlib import Path
 import tempfile
+import sqlite3
 import unittest
 import traffic as t
 import activity as a
@@ -24,6 +25,24 @@ class AnalyticsTests(unittest.TestCase):
                 for kind in ("views","clones"):
                     db.execute("INSERT INTO daily VALUES (?,?,?,?,?,?)",(1,day,kind,10 if i<7 else 20,1,day))
             db.execute("INSERT INTO releases VALUES (?,?,?,?,?)",(1,42,"2026-11-29","v1",0))
+    def test_connection_closes_and_commits(self):
+        with t.connect() as db:
+            db.execute("UPDATE repos SET stars=9 WHERE id=1")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            db.execute("SELECT 1")
+        with t.connect() as reopened:
+            self.assertEqual(reopened.execute("SELECT stars FROM repos WHERE id=1").fetchone()[0],9)
+
+    def test_connection_closes_and_rolls_back(self):
+        with self.assertRaises(ValueError):
+            with t.connect() as db:
+                db.execute("UPDATE repos SET stars=9 WHERE id=1")
+                raise ValueError("rollback")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            db.execute("SELECT 1")
+        with t.connect() as reopened:
+            self.assertEqual(reopened.execute("SELECT stars FROM repos WHERE id=1").fetchone()[0],3)
+
     def test_growth(self):
         row=tools.report(7,1,dt.date(2026,12,7))[0]
         self.assertEqual(row["clones"]["change"],70)
