@@ -10,10 +10,11 @@ import traffic as t
 import activity as a
 import analysis_tools as insights
 import integrations as hb
+import downloads
 
-def launch():
+def launch(demo=False):
     root=tk.Tk()
-    root.title("Repo_Tally • " + t.OWNER + "")
+    root.title("Repo_Tally • " + ("Synthetic demo" if demo else t.OWNER))
     root.geometry("1120x780")
     root.minsize(900,650)
     root.configure(padx=18,pady=14)
@@ -23,7 +24,7 @@ def launch():
     style.configure("Metric.TLabel",font=("Helvetica",16,"bold"))
     toolbar=ttk.Frame(root); toolbar.pack(fill="x")
     ttk.Label(toolbar,text="Repo_Tally",style="Heading.TLabel").pack(side="left")
-    ttk.Label(toolbar,text=t.OWNER).pack(side="left",padx=12)
+    ttk.Label(toolbar,text="Synthetic demo" if demo else t.OWNER).pack(side="left",padx=12)
     period=tk.StringVar(value="14")
     ttk.Label(toolbar,text="Days (UTC):").pack(side="left",padx=(25,4))
     cb=ttk.Combobox(toolbar,textvariable=period,values=("7","14","30","90","365"),width=5,state="readonly")
@@ -55,7 +56,7 @@ def launch():
         try:
             with t.connect() as db, zipfile.ZipFile(f,"w",zipfile.ZIP_DEFLATED) as z:
                 a.schema(db)
-                for table in ("repos","daily","windows","health","commits","releases","events","activity_coverage","runs","failures"):
+                for table in ("repos","daily","windows","health","commits","releases","events","activity_coverage","asset_counts","asset_coverage","runs","failures"):
                     cursor=db.execute(f"SELECT * FROM {table}")
                     out=io.StringIO()
                     writer=csv.writer(out)
@@ -102,6 +103,11 @@ def launch():
     hbmenu.add_command(label="Preview / import into Continuum",command=continuum_import)
     hbmenu.add_command(label="Export Sentinel headline digest",command=lambda:hb_export("sentinel"))
     hbmenu.add_command(label="Export local interchange manifest",command=lambda:hb_export("link"))
+    if demo:
+        refresh_button.configure(state="disabled")
+        menu.entryconfigure("Honey Badger Universe",state="disabled")
+        menu.entryconfigure("Export traffic CSV",state="disabled")
+        menu.entryconfigure("Export complete archive",state="disabled")
     searchbar=ttk.Frame(root); searchbar.pack(fill="x",pady=(8,0))
     ttk.Label(searchbar,text="Find repository:").pack(side="left")
     search=tk.StringVar()
@@ -137,7 +143,7 @@ def launch():
     ttk.Label(selector,textvariable=chart_note).pack(side="left",padx=8)
     canvas=tk.Canvas(graph,height=225,background="#faf9f6",highlightthickness=0); canvas.pack(fill="both",expand=True)
     details={}
-    for k,label in (("referrers","Referrers (14-day window)"),("paths","Popular pages (14-day window)"),("portfolio","Portfolio"),("insights","Analysis"),("errors","Collection log")):
+    for k,label in (("referrers","Referrers (14-day window)"),("paths","Popular pages (14-day window)"),("portfolio","Portfolio"),("insights","Analysis"),("downloads","Downloads"),("errors","Collection log")):
         pane=ttk.Frame(notebook); notebook.add(pane,text=label)
         text=tk.Text(pane,wrap="word",height=8,font=("Menlo",11))
         sb=ttk.Scrollbar(pane,command=text.yview); text.configure(yscrollcommand=sb.set)
@@ -161,7 +167,9 @@ def launch():
             with t.connect() as db: vals=a.series(db,key,s,e,rid)
             rows=[{"day":day,"kind":key,"n":n} for day,n in vals.items()]
             tracks=[(key,"#2d647b")]
-            if key in ("pushes","issues","pulls"):
+            if key=="downloads":
+                chart_note.set("Matched assets; adjacent snapshots only.")
+            elif key in ("pushes","issues","pulls"):
                 chart_note.set("Observed events only; gaps are unknown.")
             elif key in ("commits","releases"):
                 chart_note.set("Archived records; coverage may vary.")
@@ -186,7 +194,7 @@ def launch():
                 if val is None: previous=None; continue
                 x=x0+(x1-x0)*i/max(1,days-1); y=y1-(y1-y0)*val/high
                 if previous: canvas.create_line(*previous,x,y,fill=color,width=2)
-                if days<=30: canvas.create_oval(x-2,y-2,x+2,y+2,fill=color,outline="")
+                if days<=30 or previous is None: canvas.create_oval(x-2,y-2,x+2,y+2,fill=color,outline="")
                 previous=(x,y)
         for i in sorted(set([0,days//2,days-1])):
             x=x0+(x1-x0)*i/max(1,days-1)
@@ -206,6 +214,14 @@ def launch():
                 write(details[kind],content)
         picked=tree.selection()
         rid=int(picked[0]) if picked else None
+        with t.connect() as db:
+            a.schema(db)
+            assets=downloads.latest(db,rid)
+        lines_download=["Latest observed cumulative release asset counters","Not unique users or installations. Source archives are not counted.",""]
+        for r in assets[:100]:
+            lines_download.append(f"{r['count']:>9,}  {r['repo']} / {r['release_tag']} / {r['name']}  ({r['day']})")
+        if not assets: lines_download.append("No release assets recorded. Collect statistics first.")
+        write(details["downloads"],"\n".join(lines_download))
         report=insights.report(7,rid)
         lines=["Last 7 completed UTC days vs preceding 7 days","Comparable changes require all 14 daily buckets.",""]
         def change(v):
@@ -261,10 +277,10 @@ def launch():
         if run:
             status.set("  |  ".join(f"{r['started'][:16]} UTC: {r['note']} ({r['errors']} errors)" for r in recent))
             write(details["errors"],"\n".join(f"{r['repo']} / {r['endpoint']}: {r['message']}" for r in failures) or "No errors recorded in latest run.")
-        else: status.set("No collection yet. Choose Collect now.")
+        else: status.set("Synthetic example data — no network connection." if demo else "No collection yet. Choose Collect now.")
         detail()
     def tick():
-        if proc is None or proc.poll() is not None: refresh_button.configure(state="normal")
+        if not demo and (proc is None or proc.poll() is not None): refresh_button.configure(state="normal")
         refresh()
         root.after(15000,tick)
     chart_picker.bind("<<ComboboxSelected>>",lambda e:draw())

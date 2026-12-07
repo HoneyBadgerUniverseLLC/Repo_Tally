@@ -2,6 +2,7 @@
 import datetime as dt
 import json
 import sqlite3
+import downloads
 
 METRICS = {
     "stars": "Stars (snapshot)", "forks": "Forks (snapshot)",
@@ -13,10 +14,12 @@ METRICS = {
     "pushes": "Account push events observed",
     "issues": "Account issue events observed",
     "pulls": "Account pull-request events observed",
+    "downloads": "Release downloads (matched asset changes)",
     "watchers": "Subscribers / watchers (snapshot)"
 }
 
 def schema(db):
+    downloads.schema(db)
     db.executescript("""
     CREATE TABLE IF NOT EXISTS health(repo INTEGER, day TEXT, stars INTEGER,
       forks INTEGER, open_work INTEGER, size_kb INTEGER, watchers INTEGER,
@@ -71,6 +74,12 @@ def collect():
                     if "Git Repository is empty" not in str(exc): fail(full,"commits",exc)
                 try:
                     pages=t.api(f"/repos/{full}/releases?per_page=100",True)
+                    releases=[x for page in pages for x in page]
+                    # Explicit asset pagination ensures no silent truncation.
+                    for rel in releases:
+                        if not rel["draft"] and rel["published_at"] and rel.get("assets"):
+                            rel["assets"]=[asset for page in t.api(f"/repos/{full}/releases/{rel['id']}/assets?per_page=100",True) for asset in page]
+                    downloads.store(db,rid,day,releases)
                     db.executemany("INSERT OR REPLACE INTO releases VALUES (?,?,?,?,?)",[(rid,x["id"],x["published_at"][:10],x["tag_name"],int(x["prerelease"])) for p in pages for x in p if not x["draft"] and x["published_at"]])
                     db.executemany("INSERT OR IGNORE INTO activity_coverage VALUES (?,?,?)",[(rid,(dt.date.fromisoformat(since)+dt.timedelta(days=j)).isoformat(),"releases") for j in range(15)])
                 except Exception as exc: fail(full,"releases",exc)
@@ -93,6 +102,7 @@ def series(db,key,start,end,rid=None):
     args=[start,end]
     scope=""
     if rid is not None: scope=" AND repo=?"; args.append(rid)
+    if key=="downloads": return downloads.series(db,start,end,rid)
     if key in ("stars","forks","open_work","size_kb","watchers","repos"):
         expr="COUNT(*)" if key=="repos" else f"SUM({key})"
         sql=f"SELECT day,{expr} n FROM health WHERE day BETWEEN ? AND ?{scope} GROUP BY day"

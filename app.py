@@ -42,7 +42,7 @@ def setup():
     from tkinter import ttk,messagebox
     import threading
     root=tk.Tk(); root.title("Repo_Tally — Account setup")
-    root.geometry("650x410"); root.minsize(550,380)
+    root.geometry("650x470"); root.minsize(550,450)
     frame=ttk.Frame(root,padding=25); frame.pack(fill="both",expand=True)
     ttk.Label(frame,text="Repo_Tally",font=("Helvetica",26,"bold")).pack(anchor="w")
     ttk.Label(frame,text="Your GitHub activity, kept locally.",font=("Helvetica",14)).pack(anchor="w",pady=(0,18))
@@ -79,14 +79,22 @@ def setup():
     actions=ttk.Frame(frame); actions.pack(anchor="w",pady=6)
     go=ttk.Button(actions,text="Verify and open",command=check); go.pack(side="left",padx=(0,8))
     detect=ttk.Button(actions,text="Use current gh account",command=lambda:check(True)); detect.pack(side="left")
+    def explore():
+        root.destroy()
+        import demo
+        demo.launch()
+    ttk.Button(frame,text="Explore demo — no GitHub account needed",command=explore).pack(anchor="w",pady=8)
     entry.focus_set(); root.mainloop()
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",nargs="?",default="gui",choices=["gui","setup","collect","status","export"])
+    parser.add_argument("action",nargs="?",default="gui",choices=["gui","setup","collect","status","export","demo"])
     parser.add_argument("--account")
     parser.add_argument("--output")
     args=parser.parse_args()
+    if args.action=="demo":
+        import demo
+        demo.launch(); return 0
     name=args.account or settings().get("account")
     if args.action=="setup" or (args.action=="gui" and not name):
         setup(); return 0

@@ -8,6 +8,10 @@ A little hobby project for anyone curious about how their repositories are doing
 
 A desktop application that keeps a daily history of GitHub repository statistics. It uses the GitHub CLI for authentication and SQLite for local storage. No hosted analytics account or AI service is needed.
 
+## Try it without signing in
+
+Run `python3 app.py demo` for a self-contained synthetic portfolio with 60 days of data, charts, release comparisons and download counters. No GitHub account, network requests or permanent demo database. The setup window also offers this option.
+
 ## Getting started
 
 Requirements: Python 3.10 or later with Tkinter, and GitHub CLI (gh). On Linux, install your distribution's Python Tk package if necessary.
@@ -69,13 +73,18 @@ Options > Honey Badger Universe includes:
 
 These exports exclude private repositories by default. No tokens, email, raw referrers or device addresses are included. Public repository traffic is still owner-accessible information; review exports before sharing. Nothing is transmitted automatically.
 
+## Release downloads
+
+The Downloads tab lists cumulative counters for uploaded release assets. The download chart shows the sum of nonnegative changes for matching asset IDs in adjacent successful daily snapshots. New assets establish a baseline; missing collection dates, deleted assets and counter resets are not interpreted as downloads. Counts are not installations or unique people. Source archives and external package stores are not included.
+
 ## Next steps
 
-- Release asset download counters and their daily changes.
 - Issue and pull request lifecycle, response times and CI health.
 - Saved groups, comparisons, and release timeline overlays.
 - Local anomaly detection with explicit coverage and explanations.
 - Optional local Ollama summaries; ordinary analytics will remain AI-independent.
 - Linux and Windows qualification; additional repository providers only after GitHub support is stable.
+
+Cross-platform CI covers the headless analytics tests; graphical and live API operation outside macOS still needs qualification.
 
 Run the synthetic analytics tests with `python3 -m unittest discover -s tests -v`.
