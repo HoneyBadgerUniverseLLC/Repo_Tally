@@ -52,3 +52,30 @@ This is an independent project, not affiliated with GitHub.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Analysis
+
+The dashboard keeps collection, date range, repository search and the primary chart visible. Select a repository to inspect it; use All repositories to return to the portfolio. Other actions live under Options.
+
+The Analysis tab compares the last seven completed UTC days with the preceding seven. Changes are shown only with complete daily coverage. For selected repositories it also compares traffic before and after releases, excluding the release date. These comparisons show associations, not proof that a release caused changes.
+
+## Honey Badger Universe (optional)
+
+Options > Honey Badger Universe includes:
+
+- HB Continuum JSONL export and explicit preview/import using its structured log importer.
+- HB Sentinel plain-text headline digest for manual analysis. No feed server is started.
+- Local JSON snapshot manifest with a SHA-256 checksum for future HB Link interoperability. It is not a room protocol or an automatic transfer.
+
+These exports exclude private repositories by default. No tokens, email, raw referrers or device addresses are included. Public repository traffic is still owner-accessible information; review exports before sharing. Nothing is transmitted automatically.
+
+## Next steps
+
+- Release asset download counters and their daily changes.
+- Issue and pull request lifecycle, response times and CI health.
+- Saved groups, comparisons, and release timeline overlays.
+- Local anomaly detection with explicit coverage and explanations.
+- Optional local Ollama summaries; ordinary analytics will remain AI-independent.
+- Linux and Windows qualification; additional repository providers only after GitHub support is stable.
+
+Run the synthetic analytics tests with `python3 -m unittest discover -s tests -v`.

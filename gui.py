@@ -8,11 +8,13 @@ import sys
 from pathlib import Path
 import traffic as t
 import activity as a
+import analysis_tools as insights
+import integrations as hb
 
 def launch():
     root=tk.Tk()
     root.title("Repo_Tally • " + t.OWNER + "")
-    root.geometry("1170x820")
+    root.geometry("1120x780")
     root.minsize(900,650)
     root.configure(padx=18,pady=14)
     style=ttk.Style(root)
@@ -20,7 +22,8 @@ def launch():
     style.configure("Heading.TLabel",font=("Helvetica",22,"bold"))
     style.configure("Metric.TLabel",font=("Helvetica",16,"bold"))
     toolbar=ttk.Frame(root); toolbar.pack(fill="x")
-    ttk.Label(toolbar,text="Repo_Tally — " + t.OWNER,style="Heading.TLabel").pack(side="left")
+    ttk.Label(toolbar,text="Repo_Tally",style="Heading.TLabel").pack(side="left")
+    ttk.Label(toolbar,text=t.OWNER).pack(side="left",padx=12)
     period=tk.StringVar(value="14")
     ttk.Label(toolbar,text="Days (UTC):").pack(side="left",padx=(25,4))
     cb=ttk.Combobox(toolbar,textvariable=period,values=("7","14","30","90","365"),width=5,state="readonly")
@@ -67,10 +70,43 @@ def launch():
             return
         root.destroy()
         subprocess.Popen([sys.executable,str(Path(t.__file__).parent/"app.py"),"setup"])
-    ttk.Button(buttons,text="Accounts",command=switch_account).pack(side="left",padx=4)
+    def hb_export(kind):
+        suffix={"continuum":".jsonl","sentinel":".txt","link":".json"}[kind]
+        dest=filedialog.asksaveasfilename(defaultextension=suffix,initialfile="Repo_Tally_"+kind+suffix)
+        if not dest: return
+        try:
+            hb.export(dest,kind)
+            messagebox.showinfo("Export complete","Public repository metadata exported locally. Private repositories excluded.")
+        except Exception as exc: messagebox.showerror("Integration",str(exc))
+    def continuum_import():
+        source=filedialog.askopenfilename(filetypes=[("JSONL","*.jsonl")])
+        if not source: return
+        checkout=filedialog.askdirectory(title="Select HB Continuum checkout")
+        if not checkout: return
+        archive=filedialog.askdirectory(title="Select target Continuum archive")
+        if not archive: return
+        try:
+            preview=hb.continuum(source,checkout,archive)
+            if messagebox.askyesno("Continuum import preview",preview[-1800:]+"\n\nApply this import to the chosen archive?"):
+                messagebox.showinfo("Import result",hb.continuum(source,checkout,archive,True)[-1800:])
+        except Exception as exc: messagebox.showerror("Continuum",str(exc))
     refresh_button=ttk.Button(buttons,text="Collect now",command=sync); refresh_button.pack(side="left",padx=4)
-    ttk.Button(buttons,text="Export traffic CSV",command=export).pack(side="left")
-    ttk.Button(buttons,text="Export archive",command=export_activity).pack(side="left",padx=4)
+    more=ttk.Menubutton(buttons,text="Options")
+    menu=tk.Menu(more,tearoff=False); more.configure(menu=menu); more.pack(side="left")
+    menu.add_command(label="Switch account",command=switch_account)
+    menu.add_separator()
+    menu.add_command(label="Export traffic CSV",command=export)
+    menu.add_command(label="Export complete archive",command=export_activity)
+    hbmenu=tk.Menu(menu,tearoff=False); menu.add_cascade(label="Honey Badger Universe",menu=hbmenu)
+    hbmenu.add_command(label="Export for HB Continuum",command=lambda:hb_export("continuum"))
+    hbmenu.add_command(label="Preview / import into Continuum",command=continuum_import)
+    hbmenu.add_command(label="Export Sentinel headline digest",command=lambda:hb_export("sentinel"))
+    hbmenu.add_command(label="Export local interchange manifest",command=lambda:hb_export("link"))
+    searchbar=ttk.Frame(root); searchbar.pack(fill="x",pady=(8,0))
+    ttk.Label(searchbar,text="Find repository:").pack(side="left")
+    search=tk.StringVar()
+    ttk.Entry(searchbar,textvariable=search,width=30).pack(side="left",padx=6)
+    ttk.Button(searchbar,text="All repositories",command=lambda:(search.set(""),tree.selection_remove(*tree.selection()),detail())).pack(side="right")
     ttk.Label(root,textvariable=metric,style="Metric.TLabel").pack(anchor="w",pady=(12,2))
     ttk.Label(root,text="Daily unique counts are summed, not distinct people across dates or repositories. Current UTC day may be incomplete.").pack(anchor="w")
     area=ttk.Panedwindow(root,orient="vertical"); area.pack(fill="both",expand=True,pady=10)
@@ -101,7 +137,7 @@ def launch():
     ttk.Label(selector,textvariable=chart_note).pack(side="left",padx=8)
     canvas=tk.Canvas(graph,height=225,background="#faf9f6",highlightthickness=0); canvas.pack(fill="both",expand=True)
     details={}
-    for k,label in (("referrers","Referrers (14-day window)"),("paths","Popular pages (14-day window)"),("portfolio","Portfolio / growth"),("errors","Collection log")):
+    for k,label in (("referrers","Referrers (14-day window)"),("paths","Popular pages (14-day window)"),("portfolio","Portfolio"),("insights","Analysis"),("errors","Collection log")):
         pane=ttk.Frame(notebook); notebook.add(pane,text=label)
         text=tk.Text(pane,wrap="word",height=8,font=("Menlo",11))
         sb=ttk.Scrollbar(pane,command=text.yview); text.configure(yscrollcommand=sb.set)
@@ -168,6 +204,22 @@ def launch():
                         content=f"Snapshot: {row['day']} UTC (rolling 14 days)\n\n"
                         content+="\n".join(f"{x.get('count',0):>7,} views   {x.get('uniques',0):>7,} unique   {x.get('referrer') or x.get('path','')}" for x in json.loads(row["payload"])) or "No entries reported."
                 write(details[kind],content)
+        picked=tree.selection()
+        rid=int(picked[0]) if picked else None
+        report=insights.report(7,rid)
+        lines=["Last 7 completed UTC days vs preceding 7 days","Comparable changes require all 14 daily buckets.",""]
+        def change(v):
+            if v["change"] is None: return "insufficient history"
+            pct=f" ({v['percent']:+.1f}%)" if v["percent"] is not None else ""
+            return f"{v['prior']:,} → {v['recent']:,}; {v['change']:+,}"+pct
+        report.sort(key=lambda r:r["clones"]["change"] if r["clones"]["change"] is not None else float("-inf"),reverse=True)
+        for r in report:
+            lines.extend([r["name"],"  Clones: "+change(r["clones"]),"  Views:  "+change(r["views"]),f"  Observed releases: {r['releases']} | Open work: {r['open_work']}",""])
+        if rid is not None:
+            lines.extend(["Release context — 7 days before vs 7 days after (release day excluded)","Association only; not evidence of causation.",""])
+            for r in insights.release_context(rid):
+                lines.append(f"{r['tag']} ({r['day']}): clones {r['clones'] or 'insufficient history'}; views {r['views'] or 'insufficient history'}")
+        write(details["insights"],"\n".join(lines))
         draw()
     def refresh():
         picked=tree.selection()
@@ -201,6 +253,7 @@ def launch():
         tree.delete(*tree.get_children())
         fmt=lambda x: "—" if x is None else f"{x:,}"
         for r in rows:
+            if search.get().strip().casefold() not in r["name"].casefold(): continue
             tree.insert("","end",iid=str(r["id"]),values=(r["name"],fmt(r["clones"]),fmt(r["clone_uniques"]),fmt(r["views"]),fmt(r["view_uniques"]),f"{r['clone_days']}/{r['view_days']}",fmt(r["stars"]),fmt(r["forks"])))
         if picked and tree.exists(picked[0]): tree.selection_set(picked[0])
         totals=lambda k: fmt(sum(r[k] for r in rows if r[k] is not None)) if any(r[k] is not None for r in rows) else "—"
@@ -215,6 +268,7 @@ def launch():
         refresh()
         root.after(15000,tick)
     chart_picker.bind("<<ComboboxSelected>>",lambda e:draw())
+    search.trace_add("write",lambda *_:refresh())
     cb.bind("<<ComboboxSelected>>",lambda e:refresh())
     tree.bind("<<TreeviewSelect>>",detail)
     canvas.bind("<Configure>",lambda e:draw())
