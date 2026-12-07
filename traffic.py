@@ -28,9 +28,19 @@ def verify_account(owner):
         raise RuntimeError(f"GitHub CLI is signed in as {actual}, not {owner}. Switch accounts with gh auth switch, or sign in with gh auth login.")
     return actual
 
+class ManagedConnection(sqlite3.Connection):
+    """Commit or roll back on context exit, then release the database handle."""
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return super().__exit__(exc_type, exc_value, traceback)
+        finally:
+            self.close()
+
+
 def connect():
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
-    db = sqlite3.connect(DB, timeout=30)
+    db = sqlite3.connect(DB, timeout=30, factory=ManagedConnection)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript("""
