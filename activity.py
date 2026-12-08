@@ -51,16 +51,13 @@ def collect():
             errors+=1
             db.execute("INSERT INTO failures VALUES (?,?,?,?)",(run,repo,endpoint,str(exc)[:600]))
         try:
-            t.verify_account(t.OWNER)
-            pages=t.api("/user/repos?affiliation=owner&visibility=all&per_page=100",True)
-            repos=[r for p in pages for r in p if r["owner"]["login"].lower()==t.OWNER.lower()]
+            repos=t.discover_repositories()
+            t.record_inventory(db,repos,stamp)
             total=len(repos)
             db.execute("UPDATE runs SET total=? WHERE id=?",(total,run)); db.commit()
-            if not total: raise RuntimeError("No repositories returned")
             since=(dt.date.fromisoformat(day)-dt.timedelta(days=14)).isoformat()
             for i,r in enumerate(repos,1):
                 rid=r["id"]; full=r["full_name"]
-                db.execute("INSERT INTO repos VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,full_name=excluded.full_name,stars=excluded.stars,forks=excluded.forks,archived=excluded.archived,private=excluded.private,seen=excluded.seen",(rid,r["name"],full,r["stargazers_count"],r["forks_count"],int(r["archived"]),int(r["private"]),stamp))
                 watchers=None
                 try:
                     watchers=t.api(f"/repos/{full}").get("subscribers_count")
@@ -100,8 +97,8 @@ def collect():
 def series(db,key,start,end,rid=None):
     schema(db)
     args=[start,end]
-    scope=""
-    if rid is not None: scope=" AND repo=?"; args.append(rid)
+    from traffic import repo_filter
+    scope=repo_filter("repo",rid)
     if key=="downloads": return downloads.series(db,start,end,rid)
     if key in ("stars","forks","open_work","size_kb","watchers","repos"):
         expr="COUNT(*)" if key=="repos" else f"SUM({key})"
@@ -110,7 +107,7 @@ def series(db,key,start,end,rid=None):
         sql=f"SELECT day,COUNT(*) n FROM {key} WHERE day BETWEEN ? AND ?{scope} GROUP BY day"
         values={r["day"]:r["n"] for r in db.execute(sql,args)}
         coverage=f"SELECT day FROM activity_coverage WHERE day BETWEEN ? AND ?{scope} AND kind=? GROUP BY day"
-        if rid is None: coverage+=" HAVING COUNT(DISTINCT repo)=(SELECT COUNT(*) FROM repos)"
+        coverage+=" HAVING COUNT(DISTINCT repo)=(SELECT COUNT(*) FROM repos WHERE 1=1"+repo_filter("id",rid)+")"
         for r in db.execute(coverage,args+[key]):
             values.setdefault(r["day"],0)
         return values

@@ -88,7 +88,7 @@ def setup():
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",nargs="?",default="gui",choices=["gui","setup","collect","status","export","demo"])
+    parser.add_argument("action",nargs="?",default="gui",choices=["gui","setup","discover","collect","status","export","demo"])
     parser.add_argument("--account")
     parser.add_argument("--output")
     args=parser.parse_args()
@@ -103,6 +103,10 @@ def main():
     if args.action=="gui":
         from gui import launch
         launch()
+    elif args.action=="discover":
+        repos=traffic.discover()
+        from collections import Counter
+        print(json.dumps(dict(Counter(r["owner"]["login"] for r in repos)),indent=2))
     elif args.action=="collect":
         traffic.verify_account(name)
         first=traffic.collect()

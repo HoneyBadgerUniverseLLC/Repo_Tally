@@ -10,10 +10,9 @@ def report(days=7, repo_id=None, today=None):
     start=(today-dt.timedelta(days=2*days)).isoformat()
     with t.connect() as db:
         a.schema(db)
-        repos=db.execute("SELECT id,name FROM repos ORDER BY name").fetchall()
+        repos=db.execute("SELECT id,full_name AS name FROM repos WHERE 1=1"+t.repo_filter("id",repo_id)+" ORDER BY full_name").fetchall()
         out=[]
         for r in repos:
-            if repo_id is not None and r["id"]!=repo_id: continue
             result={"name":r["name"],"id":r["id"]}
             for kind in ("clones","views"):
                 row=db.execute("""SELECT

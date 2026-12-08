@@ -56,7 +56,7 @@ def launch(demo=False):
         try:
             with t.connect() as db, zipfile.ZipFile(f,"w",zipfile.ZIP_DEFLATED) as z:
                 a.schema(db)
-                for table in ("repos","daily","windows","health","commits","releases","events","activity_coverage","asset_counts","asset_coverage","runs","failures"):
+                for table in ("repos","inventory","traffic_status","daily","windows","health","commits","releases","events","activity_coverage","asset_counts","asset_coverage","runs","failures"):
                     cursor=db.execute(f"SELECT * FROM {table}")
                     out=io.StringIO()
                     writer=csv.writer(out)
@@ -112,21 +112,29 @@ def launch(demo=False):
     ttk.Label(searchbar,text="Find repository:").pack(side="left")
     search=tk.StringVar()
     ttk.Entry(searchbar,textvariable=search,width=30).pack(side="left",padx=6)
-    ttk.Button(searchbar,text="All repositories",command=lambda:(search.set(""),tree.selection_remove(*tree.selection()),detail())).pack(side="right")
+    owner=tk.StringVar(value="All owners")
+    ttk.Label(searchbar,text="Owner:").pack(side="left",padx=(10,3))
+    owner_picker=ttk.Combobox(searchbar,textvariable=owner,state="readonly",width=24)
+    owner_picker.pack(side="left")
+    visibility=tk.StringVar(value="All")
+    ttk.Combobox(searchbar,textvariable=visibility,values=("All","Public","Private"),state="readonly",width=8).pack(side="left",padx=5)
+    history=tk.BooleanVar(value=False)
+    ttk.Checkbutton(searchbar,text="Include historical",variable=history).pack(side="left")
+    ttk.Button(searchbar,text="Reset",command=lambda:(owner.set("All owners"),visibility.set("All"),history.set(False),search.set(""),tree.selection_remove(*tree.selection()),refresh())).pack(side="right")
     ttk.Label(root,textvariable=metric,style="Metric.TLabel").pack(anchor="w",pady=(12,2))
-    ttk.Label(root,text="Daily unique counts are summed, not distinct people across dates or repositories. Current UTC day may be incomplete.").pack(anchor="w")
+    ttk.Label(root,text="Reported counts only; missing traffic is unavailable, not zero. Daily unique counts are sums, not distinct people.").pack(anchor="w")
     area=ttk.Panedwindow(root,orient="vertical"); area.pack(fill="both",expand=True,pady=10)
     upper=ttk.Frame(area); area.add(upper,weight=3)
-    cols=("name","clones","clone_uniques","views","view_uniques","coverage","stars","forks")
+    cols=("name","clones","clone_uniques","views","view_uniques","coverage","traffic_state","stars","forks")
     tree=ttk.Treeview(upper,columns=cols,show="headings",selectmode="browse")
     sort_key="clones"; sort_reverse=True
     def resort(key):
         nonlocal sort_key,sort_reverse
         sort_reverse=not sort_reverse if key==sort_key else key!="name"
         sort_key=key; refresh()
-    for key,label,width in zip(cols,("Repository","Clones","Σ daily unique clones","Views","Σ daily unique views","Days C/V","Stars","Forks"),(280,90,150,85,150,90,70,70)):
+    for key,label,width in zip(cols,("Repository","Clones","Σ unique clones","Views","Σ unique views","Days C/V","Traffic","Stars","Forks"),(300,75,100,75,100,65,110,55,55)):
         tree.heading(key,text=label,command=lambda k=key:resort(k))
-        tree.column(key,width=width,minwidth=55,anchor="w" if key=="name" else "e")
+        tree.column(key,width=width,minwidth=55,anchor="w" if key in ("name","traffic_state") else "e")
     bar=ttk.Scrollbar(upper,command=tree.yview); tree.configure(yscrollcommand=bar.set)
     tree.pack(side="left",fill="both",expand=True); bar.pack(side="right",fill="y")
     lower=ttk.Frame(area); area.add(lower,weight=2)
@@ -151,15 +159,18 @@ def launch(demo=False):
     ttk.Label(root,textvariable=status).pack(anchor="w")
     def write(widget,content):
         widget.configure(state="normal"); widget.delete("1.0","end"); widget.insert("1.0",content); widget.configure(state="disabled")
+    def scope():
+        pick=tree.selection()
+        return int(pick[0]) if pick else tuple(int(i) for i in tree.get_children())
     def draw():
         canvas.delete("all")
         w=max(canvas.winfo_width(),400); h=max(canvas.winfo_height(),150)
         s,e=t.bounds(int(period.get())); days=int(period.get())
-        pick=tree.selection(); rid=int(pick[0]) if pick else None
+        rid=scope()
         with t.connect() as db:
             query="SELECT day,kind,SUM(count) n FROM daily WHERE day BETWEEN ? AND ?"
             args=[s,e]
-            if rid is not None: query+=" AND repo=?"; args.append(rid)
+            query+=t.repo_filter("repo",rid)
             rows=db.execute(query+" GROUP BY day,kind",args).fetchall()
         chart=chart_choice.get()
         if chart!="Traffic: clones and views":
@@ -176,7 +187,7 @@ def launch(demo=False):
             else: chart_note.set("Daily snapshots; no invented history.")
         else:
             tracks=[("clones","#2d647b"),("views","#b77434")]
-            chart_note.set("Gaps indicate unreported days.")
+            chart_note.set("Reported counts; coverage may vary.")
         if not rows:
             canvas.create_text(w/2,h/2,text="No traffic available for this selection",fill="#6b7280"); return
         data={(r["day"],r["kind"]):r["n"] for r in rows}
@@ -201,7 +212,7 @@ def launch(demo=False):
             canvas.create_text(x,y1+14,text=dates[i][5:],fill="#4b5563")
     def detail(event=None):
         pick=tree.selection()
-        selection.set(tree.item(pick[0],"values")[0] if pick else "All repositories")
+        selection.set(tree.item(pick[0],"values")[0] if pick else owner.get()+" — filtered portfolio")
         with t.connect() as db:
             for kind in ("referrers","paths"):
                 if not pick: content="Select a repository to see its most recent GitHub window."
@@ -213,7 +224,7 @@ def launch(demo=False):
                         content+="\n".join(f"{x.get('count',0):>7,} views   {x.get('uniques',0):>7,} unique   {x.get('referrer') or x.get('path','')}" for x in json.loads(row["payload"])) or "No entries reported."
                 write(details[kind],content)
         picked=tree.selection()
-        rid=int(picked[0]) if picked else None
+        rid=scope()
         with t.connect() as db:
             a.schema(db)
             assets=downloads.latest(db,rid)
@@ -231,7 +242,7 @@ def launch(demo=False):
         report.sort(key=lambda r:r["clones"]["change"] if r["clones"]["change"] is not None else float("-inf"),reverse=True)
         for r in report:
             lines.extend([r["name"],"  Clones: "+change(r["clones"]),"  Views:  "+change(r["views"]),f"  Observed releases: {r['releases']} | Open work: {r['open_work']}",""])
-        if rid is not None:
+        if isinstance(rid,int):
             lines.extend(["Release context — 7 days before vs 7 days after (release day excluded)","Association only; not evidence of causation.",""])
             for r in insights.release_context(rid):
                 lines.append(f"{r['tag']} ({r['day']}): clones {r['clones'] or 'insufficient history'}; views {r['views'] or 'insufficient history'}")
@@ -241,50 +252,66 @@ def launch(demo=False):
         picked=tree.selection()
         with t.connect() as db:
             rows=t.summary(db,int(period.get()))
+            owners=sorted({r["owner"] for r in rows},key=str.casefold)
+            owner_picker.configure(values=("All owners",*owners))
+            rows=[r for r in rows if (r["accessible"] or history.get())
+                  and (owner.get()=="All owners" or owner.get()==r["owner"])
+                  and (visibility.get()=="All" or bool(r["private"])==(visibility.get()=="Private"))
+                  and search.get().strip().casefold() in r["name"].casefold()]
+            ids=tuple(r["id"] for r in rows)
+            inventory=db.execute("SELECT MAX(checked) FROM inventory").fetchone()[0]
+            def traffic_state(r):
+                if not r["accessible"]: return "Historical"
+                states=(r["clone_status"],r["view_status"])
+                if states==("reported","reported"): return "Reported"
+                if states==("unavailable","unavailable"): return "Unavailable"
+                if "unavailable" in states: return "Partial"
+                return "Not checked" if states==(None,None) else "Partial"
+            rows=[dict(r,traffic_state=traffic_state(r)) for r in rows]
             run=db.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 1").fetchone()
             a.schema(db)
             recent=db.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 2").fetchall()
             failures=db.execute("SELECT repo,endpoint,message FROM failures WHERE run IN (SELECT id FROM runs ORDER BY id DESC LIMIT 2) ORDER BY rowid").fetchall()
-            snapshots=db.execute("SELECT DISTINCT day FROM health ORDER BY day DESC LIMIT 2").fetchall()
+            snapshots=db.execute("SELECT DISTINCT day FROM health WHERE 1=1"+t.repo_filter("repo",ids)+" ORDER BY day DESC LIMIT 2").fetchall()
             portfolio=[]
             if snapshots:
                 latest=snapshots[0]["day"]
                 portfolio.append("Latest repository snapshot: "+latest+" UTC")
-                for r in db.execute("SELECT COALESCE(language,'Unspecified') language,COUNT(*) n FROM health WHERE day=? GROUP BY language ORDER BY n DESC,language",(latest,)):
+                for r in db.execute("SELECT COALESCE(language,'Unspecified') language,COUNT(*) n FROM health WHERE day=?"+t.repo_filter("repo",ids)+" GROUP BY language ORDER BY n DESC,language",(latest,)):
                     portfolio.append(f"{r['language']:22} {r['n']:>4} repositories")
                 portfolio.append("")
-                for r in db.execute("SELECT SUM(stars) stars,SUM(forks) forks,SUM(watchers) watchers,SUM(open_work) open_work,SUM(size_kb) size, SUM(archived) archived,SUM(private) private FROM health WHERE day=?",(latest,)):
+                for r in db.execute("SELECT SUM(stars) stars,SUM(forks) forks,SUM(watchers) watchers,SUM(open_work) open_work,SUM(size_kb) size, SUM(archived) archived,SUM(private) private FROM health WHERE day=?"+t.repo_filter("repo",ids),(latest,)):
                     for k in r.keys(): portfolio.append(f"{k.replace('_',' ').title():22} {r[k]:,}" if r[k] is not None else k+": unavailable")
                 if len(snapshots)>1:
                     portfolio.append("\nChanges since previous snapshot (same repositories only):")
                     previous=snapshots[1]["day"]
-                    for r in db.execute("SELECT r.name,h.stars-p.stars stars,h.forks-p.forks forks FROM health h JOIN health p ON p.repo=h.repo JOIN repos r ON r.id=h.repo WHERE h.day=? AND p.day=? AND (h.stars<>p.stars OR h.forks<>p.forks) ORDER BY ABS(h.stars-p.stars)+ABS(h.forks-p.forks) DESC",(latest,previous)):
+                    for r in db.execute("SELECT r.full_name AS name,h.stars-p.stars stars,h.forks-p.forks forks FROM health h JOIN health p ON p.repo=h.repo JOIN repos r ON r.id=h.repo WHERE h.day=? AND p.day=? AND (h.stars<>p.stars OR h.forks<>p.forks)"+t.repo_filter("h.repo",ids)+" ORDER BY ABS(h.stars-p.stars)+ABS(h.forks-p.forks) DESC",(latest,previous)):
                         portfolio.append(f"{r['name']:35} stars {r['stars']:+d}   forks {r['forks']:+d}")
             write(details["portfolio"],"\n".join(portfolio) or "No activity snapshot yet.")
         def key(r):
-            if sort_key=="name": return r["name"].lower()
+            if sort_key in ("name","traffic_state"): return r[sort_key].lower()
             if sort_key=="coverage": return r["clone_days"]+r["view_days"]
             return r[sort_key] if r[sort_key] is not None else -1
         rows=sorted(rows,key=key,reverse=sort_reverse)
         tree.delete(*tree.get_children())
         fmt=lambda x: "—" if x is None else f"{x:,}"
         for r in rows:
-            if search.get().strip().casefold() not in r["name"].casefold(): continue
-            tree.insert("","end",iid=str(r["id"]),values=(r["name"],fmt(r["clones"]),fmt(r["clone_uniques"]),fmt(r["views"]),fmt(r["view_uniques"]),f"{r['clone_days']}/{r['view_days']}",fmt(r["stars"]),fmt(r["forks"])))
+            tree.insert("","end",iid=str(r["id"]),values=(r["name"],fmt(r["clones"]),fmt(r["clone_uniques"]),fmt(r["views"]),fmt(r["view_uniques"]),f"{r['clone_days']}/{r['view_days']}",r["traffic_state"],fmt(r["stars"]),fmt(r["forks"])))
         if picked and tree.exists(picked[0]): tree.selection_set(picked[0])
         totals=lambda k: fmt(sum(r[k] for r in rows if r[k] is not None)) if any(r[k] is not None for r in rows) else "—"
-        metric.set(f"{len(rows)} repositories  •  {totals('clones')} clones  •  {totals('views')} views")
+        metric.set(f"{len(rows)} repositories  •  {totals('clones')} reported clones  •  {totals('views')} reported views")
+        metric_coverage=f" | Inventory: {inventory[:16]} UTC" if inventory else ""
         if run:
-            status.set("  |  ".join(f"{r['started'][:16]} UTC: {r['note']} ({r['errors']} errors)" for r in recent))
+            status.set("  |  ".join(f"{r['started'][:16]} UTC: {r['note']} ({r['errors']} errors)" for r in recent)+metric_coverage)
             write(details["errors"],"\n".join(f"{r['repo']} / {r['endpoint']}: {r['message']}" for r in failures) or "No errors recorded in latest run.")
-        else: status.set("Synthetic example data — no network connection." if demo else "No collection yet. Choose Collect now.")
+        else: status.set("Synthetic example data — no network connection." if demo else "No collection yet. Choose Collect now."+metric_coverage)
         detail()
     def tick():
         if not demo and (proc is None or proc.poll() is not None): refresh_button.configure(state="normal")
         refresh()
         root.after(15000,tick)
     chart_picker.bind("<<ComboboxSelected>>",lambda e:draw())
-    search.trace_add("write",lambda *_:refresh())
+    for var in (search,owner,visibility,history): var.trace_add("write",lambda *_:refresh())
     cb.bind("<<ComboboxSelected>>",lambda e:refresh())
     tree.bind("<<TreeviewSelect>>",detail)
     canvas.bind("<Configure>",lambda e:draw())

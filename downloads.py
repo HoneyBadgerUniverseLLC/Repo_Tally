@@ -23,8 +23,9 @@ def store(db,rid,day,releases):
 def series(db,start,end,rid=None):
     # Only adjacent complete collection dates; new, removed or reset assets
     # do not produce fictitious deltas. Return matched-asset increments.
-    scope=" AND c.repo=?" if rid is not None else ""
-    args=[start,end]+([rid] if rid is not None else [])
+    from traffic import repo_filter
+    scope=repo_filter("c.repo",rid)
+    args=[start,end]
     rows=db.execute("""SELECT c.day,SUM(c.count-p.count) n
       FROM asset_counts c JOIN asset_counts p ON p.repo=c.repo AND p.asset=c.asset
       AND p.day=date(c.day,'-1 day')
@@ -34,9 +35,10 @@ def series(db,start,end,rid=None):
     return {r["day"]:r["n"] for r in rows}
 
 def latest(db,rid=None):
-    args=[] if rid is None else [rid]
-    scope="" if rid is None else " AND c.repo=?"
-    return db.execute("""SELECT r.name repo,c.release_tag,c.name,c.count,c.day
+    from traffic import repo_filter
+    args=[]
+    scope=repo_filter("c.repo",rid)
+    return db.execute("""SELECT r.full_name repo,c.release_tag,c.name,c.count,c.day
       FROM asset_counts c JOIN repos r ON r.id=c.repo
       JOIN (SELECT repo,MAX(day) day FROM asset_coverage GROUP BY repo) x
       ON x.repo=c.repo AND x.day=c.day

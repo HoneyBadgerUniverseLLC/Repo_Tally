@@ -9,7 +9,7 @@ Run `python3 app.py demo` for a self-contained synthetic portfolio with 60 days 
 Requirements: Python 3.10 or later with Tkinter, and GitHub CLI (gh). On Linux, install your distribution's Python Tk package if necessary.
 
 1. Install GitHub CLI: https://cli.github.com/
-2. Run `gh auth login` and sign in to the account that owns your repositories.
+2. Run `gh auth login` and sign in to the account that has access to your repositories.
 3. Run `python3 app.py`.
 4. Enter your GitHub username or select **Use current gh account**.
 5. Select **Collect now**.
@@ -38,7 +38,7 @@ Linux and Windows packaging and end-to-end operation have not yet been tested.
 - Published releases include prereleases, but not drafts.
 - Account events are bounded by GitHub's event feed and are not a complete activity log.
 - Missing or partial API data should not be interpreted as zero.
-- The application tracks repositories owned by the selected personal GitHub account, not organizations or arbitrary public repositories.
+- The application discovers repositories available through ownership, collaboration and organization membership under the authenticated account. It does not crawl arbitrary public repositories. Use the Owner, Public/Private and search filters for portfolio totals and charts. Repository IDs preserve history after transfers and renames. Repositories no longer returned by GitHub remain in the archive and can be shown with Include historical. Traffic may be unavailable where credentials lack permission. The traffic column shows the latest clone/view collection status; previously collected counts remain visible. Use python3 app.py discover --account YOUR_USERNAME to refresh inventory without fetching traffic. Owner filters use current ownership, including historical measurements of transferred repositories.
 - Private repository metadata may appear in local files and exports. No data is uploaded by the application.
 
 Data directories: macOS ~/Library/Application Support/Repo_Tally; Linux ~/.local/share/Repo_Tally (or XDG_DATA_HOME); Windows %LOCALAPPDATA%/Repo_Tally.
@@ -51,7 +51,7 @@ MIT. See [LICENSE](../LICENSE).
 
 ## Analysis
 
-The dashboard keeps collection, date range, repository search and the primary chart visible. Select a repository to inspect it; use All repositories to return to the portfolio. Other actions live under Options.
+The dashboard keeps collection, date range, owner and visibility filters, repository search and the primary chart visible. Select a repository to inspect it; use All repositories to return to the portfolio. Other actions live under Options.
 
 The Analysis tab compares the last seven completed UTC days with the preceding seven. Changes are shown only with complete daily coverage. For selected repositories it also compares traffic before and after releases, excluding the release date. These comparisons show associations, not proof that a release caused changes.
 
