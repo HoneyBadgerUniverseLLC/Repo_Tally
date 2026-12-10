@@ -89,6 +89,7 @@ def setup():
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",nargs="?",default="gui",choices=["gui","setup","discover","collect","status","export","demo"])
+    parser.add_argument("--version",action="version",version="Repo Tally 0.1.0")
     parser.add_argument("--account")
     parser.add_argument("--output")
     args=parser.parse_args()
