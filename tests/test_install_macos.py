@@ -1,5 +1,6 @@
 """Verify launcher and scheduler configuration without installing on the host."""
 from pathlib import Path
+import os
 import plistlib
 import sys
 import tempfile
@@ -16,7 +17,10 @@ class InstallMacOSTests(unittest.TestCase):
             bundle = home/"Applications/Repo_Tally.app"
             info = plistlib.loads((bundle/"Contents/Info.plist").read_bytes())
             self.assertEqual(info["CFBundleShortVersionString"], "0.1.0")
-            self.assertTrue((bundle/"Contents/MacOS/Repo_Tally").stat().st_mode & 0o111)
+            launcher = bundle/"Contents/MacOS/Repo_Tally"
+            self.assertTrue(launcher.is_file())
+            if os.name == "posix":
+                self.assertTrue(launcher.stat().st_mode & 0o111)
             agent = home/"Library/LaunchAgents/org.honeybadgeruniverse.repo-tally.plist"
             data = plistlib.loads(agent.read_bytes())
             self.assertEqual(data["StartCalendarInterval"], {"Hour":8,"Minute":15})
